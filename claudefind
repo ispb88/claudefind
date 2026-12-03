@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""claudefind: find a past Claude Code chat by what was said in it, and resume it.
+
+  claudefind                                              # asks what to search for (Enter alone = new chat)
+  claudefind "discussion of missive and todoist relays"   # pick from the matches (resumes directly if only one)
+  claudefind -l missive relay                             # just list the top matches
+  claudefind -n 2 missive relay                           # resume the 2nd match
+
+Searches your own and Claude's words (not tool output) in chats started in one home folder
+(default ~/.ops; set CLAUDEFIND_DIR to change it), i.e. ~/.claude/projects/<that folder>/*.jsonl.
+Every keyword must appear; ranked by how often they appear, your own messages counting triple.
+Resumes (or starts) the chat in that folder; `claude --resume` only finds chats from the current folder.
+"""
+import argparse, glob, json, math, os, re, sys, time
+
+HOME_DIR = os.path.abspath(os.path.expanduser(os.environ.get("CLAUDEFIND_DIR", "~/.ops")))
+HOME_PROJ = os.path.join(os.path.expanduser("~/.claude/projects"), re.sub(r"[^A-Za-z0-9]", "-", HOME_DIR))
+
+STOP = set("""a an and are as at be but by can chat conversation did discussion do does for from had has have how i in is it
+me my of on or our talk talked that the their them there this to us was we were what when where which who why with
+about you your session where""".split())
+
+def stem(w):
+    for suf in ("ing", "ies", "es", "ed", "s"):
+        if len(w) > len(suf) + 2 and w.endswith(suf):
+            return w[: -len(suf)]
+    return w
+
+def texts(content):
+    if isinstance(content, str):
+        yield content
+    elif isinstance(content, list):
+        for c in content:
+            if isinstance(c, dict) and c.get("type") == "text":
+                yield c.get("text", "")
+
+def scan(path, keys):
+    counts = dict.fromkeys(keys, 0)
+    score = 0.0
+    cwd = title = first = None
+    with open(path, errors="replace") as f:
+        for line in f:
+            low = line.lower()
+            if '"ai-title"' in line or '"custom-title"' in line:
+                try:
+                    d = json.loads(line)
+                    title = d.get("customTitle") or d.get("aiTitle") or title
+                except ValueError:
+                    pass
+                continue
+            if not any(k in low for k in keys) and (cwd and first):
+                continue
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            t = d.get("type")
+            if t not in ("user", "assistant"):
+                continue
+            cwd = cwd or d.get("cwd")
+            weight = 3 if t == "user" else 1
+            for txt in texts((d.get("message") or {}).get("content")):
+                if t == "user" and first is None and txt.strip() and not txt.startswith("<"):
+                    first = txt
+                lt = txt.lower()
+                for k in keys:
+                    n = lt.count(k)
+                    counts[k] += n
+                    score += weight * n
+    if not all(counts.values()):
+        return None
+    score = sum(math.log1p(n) for n in counts.values()) + math.log1p(score)
+    return score, cwd, title, first
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("query", nargs="*")
+    ap.add_argument("-l", "--list", action="store_true", help="list matches, don't resume")
+    ap.add_argument("-n", type=int, help="resume the Nth match without asking")
+    ap.add_argument("-k", type=int, default=8, help="how many matches to show")
+    a = ap.parse_args()
+
+    query = " ".join(a.query)
+    if not query:
+        import readline  # noqa: F401  (arrow keys and history in the prompt)
+        try:
+            query = input("Search chats for: ")
+        except (EOFError, KeyboardInterrupt):
+            print(); sys.exit(1)
+        if not query.strip():  # nothing typed: just start a new chat
+            print(f"Starting a new chat in {HOME_DIR}\n")
+            os.chdir(HOME_DIR)
+            os.execvp("claude", ["claude"])
+    words = re.findall(r"[\w.-]+", query.lower())
+    keys = sorted({stem(w) for w in words if w not in STOP}) or sorted({stem(w) for w in words})
+    if not keys:
+        sys.exit("claudefind: nothing to search for")
+
+    me = os.environ.get("CLAUDE_CODE_SESSION_ID")  # skip the chat you're typing this in, if any
+    hits = []
+    for p in glob.glob(os.path.join(HOME_PROJ, "*.jsonl")):
+        sid = os.path.basename(p)[:-6]
+        if sid == me:
+            continue
+        r = scan(p, keys)
+        if r:
+            hits.append((r[0], os.path.getmtime(p), sid, *r[1:]))
+    if not hits:
+        sys.exit(f"claudefind: no chat mentions all of: {', '.join(keys)}")
+    hits.sort(key=lambda h: (h[0], h[1]), reverse=True)
+
+    print(f"keywords: {', '.join(keys)}")
+    for i, (score, mt, sid, cwd, title, first) in enumerate(hits[: a.k], 1):
+        label = title or re.sub(r"\s+", " ", first or "")[:70]
+        print(f" {i}. {time.strftime('%Y-%m-%d %H:%M', time.localtime(mt))}  {cwd}  {label}")
+    if a.list:
+        return
+    shown = min(a.k, len(hits))
+    if a.n is None:
+        if shown == 1 or not sys.stdin.isatty():
+            a.n = 1
+        else:
+            while True:
+                try:
+                    ans = input(f"\nResume which? [1-{shown}, Enter=1, q=quit]: ").strip().lower()
+                except (EOFError, KeyboardInterrupt):
+                    print(); sys.exit(1)
+                if ans in ("q", "quit"):
+                    sys.exit(0)
+                if ans == "":
+                    a.n = 1
+                    break
+                if ans.isdigit() and 1 <= int(ans) <= shown:
+                    a.n = int(ans)
+                    break
+                print(f"Type a number from 1 to {shown}, or q.")
+    if not 1 <= a.n <= len(hits):
+        sys.exit(f"claudefind: only {len(hits)} matches")
+    sid = hits[a.n - 1][2]
+    print(f"\nResuming {sid} in {HOME_DIR}\n")
+    os.chdir(HOME_DIR)
+    os.execvp("claude", ["claude", "--resume", sid])
+
+if __name__ == "__main__":
+    main()
