@@ -4,9 +4,9 @@ Find a past [Claude Code](https://claude.com/claude-code) chat by what was said 
 
 ```
 claudefind                                   # asks what to search for (Enter alone = start a new chat)
-claudefind missive todoist relay             # pick from the matches (resumes directly if only one)
-claudefind -l missive relay                  # just list the top matches
-claudefind -n 2 missive relay                # resume the 2nd match
+claudefind nginx redirect loop               # pick from the matches (resumes directly if only one)
+claudefind -l nginx redirect                 # just list the top matches
+claudefind -n 2 nginx redirect               # resume the 2nd match
 claudefind -k 20 printer                     # show up to 20 matches
 ```
 
@@ -15,11 +15,11 @@ claudefind -k 20 printer                     # show up to 20 matches
 - Ranked by how often the keywords appear, with your own messages counting triple.
 - Skips the chat you're running it from, if any.
 
-## Home folder
+## Which chats
 
-`claude --resume` only lists chats started in the current folder, so claudefind works on one
-"home" folder: it searches the chats started there and resumes (or starts) chats in it.
-The default is `~/.ops`; set `CLAUDEFIND_DIR` to use another:
+Like `claude --resume`, claudefind looks at the chats started in the folder you run it from,
+and resumes (or starts) the chat there. To always use one folder no matter where you are,
+set `CLAUDEFIND_DIR`:
 
 ```
 export CLAUDEFIND_DIR=~/notes
@@ -37,7 +37,7 @@ chmod +x ~/.local/bin/claudefind
 Handy on a hotkey, e.g. Hyprland:
 
 ```
-bind = SUPER, N, exec, kitty claudefind
+bind = SUPER, N, exec, kitty --directory ~/notes claudefind
 ```
 
 ## License

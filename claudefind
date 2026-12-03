@@ -2,18 +2,18 @@
 """claudefind: find a past Claude Code chat by what was said in it, and resume it.
 
   claudefind                                              # asks what to search for (Enter alone = new chat)
-  claudefind "discussion of missive and todoist relays"   # pick from the matches (resumes directly if only one)
-  claudefind -l missive relay                             # just list the top matches
-  claudefind -n 2 missive relay                           # resume the 2nd match
+  claudefind "fixing the nginx redirect loop"            # pick from the matches (resumes directly if only one)
+  claudefind -l nginx redirect                            # just list the top matches
+  claudefind -n 2 nginx redirect                          # resume the 2nd match
 
-Searches your own and Claude's words (not tool output) in chats started in one home folder
-(default ~/.ops; set CLAUDEFIND_DIR to change it), i.e. ~/.claude/projects/<that folder>/*.jsonl.
+Searches your own and Claude's words (not tool output) in chats started in the current folder
+(or CLAUDEFIND_DIR, if set), i.e. ~/.claude/projects/<that folder>/*.jsonl.
 Every keyword must appear; ranked by how often they appear, your own messages counting triple.
 Resumes (or starts) the chat in that folder; `claude --resume` only finds chats from the current folder.
 """
 import argparse, glob, json, math, os, re, sys, time
 
-HOME_DIR = os.path.abspath(os.path.expanduser(os.environ.get("CLAUDEFIND_DIR", "~/.ops")))
+HOME_DIR = os.path.abspath(os.path.expanduser(os.environ.get("CLAUDEFIND_DIR") or os.getcwd()))
 HOME_PROJ = os.path.join(os.path.expanduser("~/.claude/projects"), re.sub(r"[^A-Za-z0-9]", "-", HOME_DIR))
 
 STOP = set("""a an and are as at be but by can chat conversation did discussion do does for from had has have how i in is it
